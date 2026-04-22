@@ -32,7 +32,7 @@
 
 - Python 3.11+
 - Docker 20.10+ (可选)
-- DeepSeek API Key
+- DeepSeek API Key（可选，无API Key可使用模拟模式）
 
 ### 1. 克隆项目
 
@@ -49,7 +49,7 @@ cd resume-optimizer-agent
 cp .env.example .env
 ```
 
-编辑 `.env` 文件，设置你的DeepSeek API Key：
+编辑 `.env` 文件，设置你的DeepSeek API Key（如无API Key可留空，使用模拟模式）：
 
 ```env
 DEEPSEEK_API_KEY=your_deepseek_api_key_here
@@ -118,6 +118,111 @@ docker-compose up
 - `http://localhost:8000/status` - Agent状态
 - `http://localhost:8000/docs` - API文档 (Swagger UI)
 
+## 如何使用main.py和修改简历
+
+### 方式一：启动Web API服务（推荐）
+
+1. **启动服务**：
+   ```bash
+   python main.py
+   ```
+
+2. **调用API修改简历**：
+   - 提供简历文本和目标职位描述
+   - 调用 `/analyze` 端点分析匹配度
+   - 调用 `/optimize` 端点生成优化版本
+
+3. **获取优化结果**：
+   - 优化后的简历文本
+   - 匹配度分析报告
+   - 优化说明和建议
+
+### 方式二：直接使用Python代码（无需启动服务）
+
+参考 `example_usage.py`，直接调用Agent管理器：
+
+```python
+import asyncio
+from src.agents.agent_manager import AgentManager
+
+async def optimize_resume_directly(resume_text, job_description):
+    # 初始化管理器
+    manager = AgentManager()
+    await manager.initialize(use_llm=False)  # use_llm=True需要API Key
+
+    # 分析简历
+    analysis = await manager.analyze_resume(resume_text, job_description)
+    print(f"匹配度: {analysis.get('match_score', 0):.2%}")
+
+    # 优化简历（需要user_confirmation=True）
+    optimization = await manager.optimize_resume(
+        resume_text, job_description, user_confirmation=True
+    )
+
+    # 获取优化结果
+    optimized_resume = optimization.get('optimization', {}).get('optimized_resume')
+    return optimized_resume
+
+# 运行
+asyncio.run(optimize_resume_directly("简历文本", "职位描述"))
+```
+
+### 完整工作流程
+
+1. **准备输入数据**：
+   - 纯文本格式的简历内容
+   - 目标岗位的职位描述文本
+
+2. **分析匹配度**：
+   ```bash
+   curl -X POST "http://localhost:8000/analyze" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "resume_text": "你的简历文本...",
+       "job_description": "职位描述文本...",
+       "user_confirmation": false
+     }'
+   ```
+
+3. **生成优化版本**：
+   ```bash
+   curl -X POST "http://localhost:8000/optimize" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "resume_text": "你的简历文本...",
+       "job_description": "职位描述文本...",
+       "user_confirmation": true
+     }'
+   ```
+
+4. **应用优化结果**：
+   - 复制优化后的简历文本
+   - 参考分析建议进行进一步优化
+   - 根据优化说明调整简历结构
+
+### 关键注意事项
+
+1. **API Key配置**：
+   - 在 `.env` 文件中设置 `DEEPSEEK_API_KEY` 以获得最佳效果
+   - 无API Key时使用模拟模式，功能有限
+
+2. **优化确认**：
+   - `/optimize` 端点需要 `"user_confirmation": true`
+   - 这是安全措施，防止意外修改
+
+3. **输入格式**：
+   - 只支持纯文本格式
+   - 简历和职位描述都应为字符串
+
+4. **快速测试**：
+   ```bash
+   # 运行示例脚本
+   python example_usage.py
+
+   # 访问API文档
+   http://localhost:8000/docs
+   ```
+
 ## API接口
 
 ### 1. 分析简历
@@ -179,71 +284,136 @@ docker-compose up
 
 ## 使用示例
 
-### Python客户端示例
+### Python客户端完整示例
 
 ```python
 import requests
 import json
 
-# API基础URL
 BASE_URL = "http://localhost:8000"
 
-# 1. 分析简历
-def analyze_resume(resume_text, job_description):
-    url = f"{BASE_URL}/analyze"
-    payload = {
-        "resume_text": resume_text,
-        "job_description": job_description,
+def analyze_and_optimize(resume, jd):
+    """完整的简历分析和优化流程"""
+
+    # 1. 分析简历匹配度
+    print("正在分析简历匹配度...")
+    analysis = requests.post(f"{BASE_URL}/analyze", json={
+        "resume_text": resume,
+        "job_description": jd,
         "user_confirmation": False
+    }).json()
+
+    print(f"匹配度: {analysis['match_score']:.2%}")
+    print("匹配亮点:", analysis['highlights'][:3])
+    print("主要缺口:", analysis['gaps'][:3])
+    print("优化建议:", analysis['suggestions'][:3])
+
+    # 2. 优化简历内容
+    print("\n正在生成优化后的简历...")
+    optimization = requests.post(f"{BASE_URL}/optimize", json={
+        "resume_text": resume,
+        "job_description": jd,
+        "user_confirmation": True  # 必须为True才能优化
+    }).json()
+
+    print(f"原始长度: {optimization['original_length']} 字符")
+    print(f"优化后长度: {optimization['optimized_length']} 字符")
+    print("优化说明:", optimization['optimization_notes'][:3])
+
+    # 3. 返回优化结果
+    optimized_resume = optimization['optimized_resume']
+    print("\n优化后的简历片段（前200字符）:")
+    print("-" * 50)
+    print(optimized_resume[:200] + "..." if len(optimized_resume) > 200 else optimized_resume)
+    print("-" * 50)
+
+    return {
+        "optimized_resume": optimized_resume,
+        "analysis": analysis,
+        "optimization": optimization
     }
-
-    response = requests.post(url, json=payload)
-    return response.json()
-
-# 2. 优化简历
-def optimize_resume(resume_text, job_description):
-    url = f"{BASE_URL}/optimize"
-    payload = {
-        "resume_text": resume_text,
-        "job_description": job_description,
-        "user_confirmation": True
-    }
-
-    response = requests.post(url, json=payload)
-    return response.json()
 
 # 使用示例
 if __name__ == "__main__":
-    resume = """张三
+    # 示例简历
+    my_resume = """张三
 Python开发工程师
 
+联系方式：
+• 邮箱：zhangsan@example.com
+• 电话：13800138000
+
 技能：
-• Python编程
-• FastAPI框架
-• Docker基础
+• Python编程（3年经验）
+• FastAPI框架开发
+• Docker基础使用
+• Git版本控制
+
+工作经历：
+2022.01 - 至今 | ABC科技有限公司 | Python开发工程师
+• 负责后端API开发，使用FastAPI框架
+• 参与智能客服系统开发，集成LLM实现基础问答功能
+• 使用Docker部署应用
+
+2020.07 - 2021.12 | XYZ软件公司 | 初级Python开发
+• 参与数据分析平台开发
+• 使用Pandas进行数据处理
+• 编写自动化测试脚本
 
 项目经验：
-1. 智能客服系统开发"""
+1. 智能客服系统（2022.03 - 2022.12）
+   • 技术栈：Python, FastAPI, OpenAI API, Docker
+   • 职责：后端API开发，集成LLM实现智能问答
+   • 成果：系统日处理咨询量1000+
 
-    jd = """AI Agent开发工程师
+2. 数据分析平台（2020.09 - 2021.06）
+   • 技术栈：Python, Pandas, Matplotlib, Flask
+   • 职责：数据处理模块开发，可视化图表生成
+   • 成果：提升数据处理效率30%
 
-岗位职责：
-1. 开发基于LLM的智能体系统
-2. 使用Python和FastAPI构建后端服务
-3. 容器化部署应用
+教育背景：
+2016.09 - 2020.06 | 华东理工大学 | 计算机科学与技术 | 本科"""
 
-任职要求：
-1. 熟练掌握Python编程
-2. 了解Docker容器技术
-3. 有AI相关项目经验者优先"""
+    # 示例职位描述
+    my_jd = """# AI Agent 开发工程师
 
-    # 分析简历
-    analysis_result = analyze_resume(resume, jd)
-    print("分析结果:", json.dumps(analysis_result, indent=2, ensure_ascii=False))
+## 岗位职责
 
-    # 优化简历
-    optimization_result = optimize_resume(resume, jd)
-    print("优化后的简历:", optimization_result["optimized_resume"])
+- 参与 AI 智能体（Agent）系统的设计与开发，打造能理解、规划并执行任务的智能应用
+- 构建基于大语言模型的记忆、工具调用与多智能体协作能力
+- 参与设计 AI 驱动的交互流程，提升产品的智能化与易用性
+- 探索 Agent 在真实业务场景中的落地，如智能助手、自动化工作流、内容生成等
+- 与产品和算法团队协作，快速迭代并上线新功能
+
+## 技术栈
+
+- Python / JavaScript / TypeScript
+- OpenAI / Claude / Gemini / DeepSeek 等主流大模型 API
+- 向量数据库、工具调用、智能体框架
+
+## 任职要求
+
+### 必备条件
+
+- 本科及以上在读，计算机相关专业优先
+- 熟悉至少一门编程语言（Python / JavaScript / TypeScript）
+- 对大语言模型（LLM）和 AI Agent 有好奇心，愿意主动学习
+- 逻辑清晰，态度认真，能与团队顺畅沟通
+
+### 加分项
+
+- 有前后端项目开发经验
+- 了解向量数据库、RAG、智能体框架等技术
+- 对 AI 产品有自己的想法"""
+
+    # 执行分析和优化
+    result = analyze_and_optimize(my_resume, my_jd)
+
+    # 保存优化结果
+    with open("optimized_resume.txt", "w", encoding="utf-8") as f:
+        f.write(result["optimized_resume"])
+
+    print("\n优化后的简历已保存到 optimized_resume.txt")
 ```
 
 ### cURL示例
@@ -291,6 +461,7 @@ resume-optimizer-agent/
 │       └── text_tools.py          # 文本处理工具
 ├── tests/                 # 测试目录
 ├── main.py               # 主程序入口
+├── example_usage.py      # 使用示例脚本
 ├── requirements.txt      # Python依赖
 ├── Dockerfile           # Docker构建文件
 ├── docker-compose.yml   # Docker Compose配置

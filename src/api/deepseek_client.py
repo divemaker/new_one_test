@@ -334,7 +334,7 @@ XX大学 计算机科学 本科"""
     def get_usage_stats(self) -> Dict[str, Any]:
         """获取使用统计"""
         return {
-            "total_requests": self.total_requests,
-            "total_tokens_used": self.total_tokens_used,
+            "llm_requests": self.total_requests,
+            "llm_tokens": self.total_tokens_used,
             "api_key_configured": bool(self.api_key)
         }
