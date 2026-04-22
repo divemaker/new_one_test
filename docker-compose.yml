@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  resume-optimizer:
+    build: .
+    container_name: resume-optimizer-agent
+    ports:
+      - "8000:8000"
+    environment:
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - DEEPSEEK_API_BASE=${DEEPSEEK_API_BASE:-https://api.deepseek.com}
+      - APP_HOST=0.0.0.0
+      - APP_PORT=8000
+      - MAX_TOKENS=4096
+      - TEMPERATURE=0.7
+      - DEBUG=${DEBUG:-false}
+    volumes:
+      - ./.env:/app/.env:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - resume-network
+
+networks:
+  resume-network:
+    driver: bridge
